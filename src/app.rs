@@ -255,6 +255,7 @@ impl App {
         crate::calendar::feeds::set_notes(cfg.calendar.notes);
         let panels = arrange_panels(&panel_ids(&cfg), Vec::new(), &tx);
         config::watch::spawn(config::data_dir(), tx.clone());
+        let start_paused = !cfg.island.enabled;
         let mut app = App {
             cfg: ConfigHolder { current: cfg },
             config_text: read_config_text(),
@@ -271,7 +272,7 @@ impl App {
             dwell: HoverDwell::default(),
             window_rect: RectI::default(),
             target_rect: RectI::default(),
-            paused: false,
+            paused: start_paused,
             polling: false,
             tracking_leave: false,
             collapse_pending: false,
@@ -393,6 +394,7 @@ impl App {
             let key = match job {
                 Job::Search if has(PanelId::Search) => self.cfg.current.search.key,
                 Job::Screenshot if has(PanelId::Tools) => self.cfg.current.screenshots.key,
+                Job::ToggleDock if taskbar::enabled() => self.cfg.current.taskbar.stealth_key,
                 _ => Default::default(),
             };
             if !self.hotkeys.set(hwnd, job, key) {
@@ -1507,6 +1509,7 @@ impl App {
                 match Job::from_id(wparam.0) {
                     Some(Job::Search) if self.picker.is_none() => self.toggle_search(),
                     Some(Job::Screenshot) => self.take_shot(false),
+                    Some(Job::ToggleDock) => taskbar::toggle_stealth(),
                     _ => {}
                 }
                 Some(LRESULT(0))

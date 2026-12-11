@@ -4,6 +4,7 @@
 /// `text` with `key = value` set inside `[table]` ("" = top level).
 /// `value` is already TOML (`true`, `250`, `"glass"`, `["a"]`).
 pub fn set_value(text: &str, table: &str, key: &str, value: &str) -> String {
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let entry = format!("{key} = {value}");

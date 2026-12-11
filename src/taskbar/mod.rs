@@ -57,7 +57,7 @@ use windows::Win32::System::SystemServices::{GUID_ACDC_POWER_SOURCE, GUID_BATTER
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_LWIN};
 
 use windows::Win32::UI::WindowsAndMessaging::{
-    DEVICE_NOTIFY_WINDOW_HANDLE, HSHELL_GETMINRECT, HWND_BROADCAST, KillTimer, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterWindowMessageW, SPI_SETWORKAREA, SetTimer, WM_CLOSE, WM_SETTINGCHANGE, WM_LBUTTONUP, WM_MBUTTONUP,
+    DEVICE_NOTIFY_WINDOW_HANDLE, HSHELL_GETMINRECT, HWND_BROADCAST, KillTimer, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterWindowMessageW, SPI_SETWORKAREA, SetTimer, WM_CLOSE, WM_SETTINGCHANGE, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEWHEEL,
     WM_CAPTURECHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER,
 };
 
@@ -147,6 +147,8 @@ enum Deferred {
     Notifications(Vec<NotifItem>),
     /// Win and a digit (the app, and whether for a new window).
     Number(usize, bool),
+    /// Toggle True Stealth (100% hidden dock + hidden Windows taskbar).
+    ToggleStealth,
 }
 
 thread_local! {
@@ -183,6 +185,8 @@ struct Host {
     marker: Option<Marker>,
     /// Keeps Windows' taskbar hidden meanwhile.
     keeper: Option<explorer::Keeper>,
+    /// True Stealth: dock is completely gone (no edge-hover popup) while Windows' taskbar stays hidden.
+    stealth: bool,
     watchdog: Option<Watchdog>,
     /// Windows' main taskbar window as last hidden: another one means
     /// Explorer restarted.
@@ -266,7 +270,13 @@ fn run(job: Deferred) {
         Deferred::Explorer => slot.iter_mut().for_each(Host::check_explorer),
         Deferred::Notifications(all) => slot.iter_mut().for_each(|h| h.on_notifications(&all)),
         Deferred::Number(n, new) => slot.iter_mut().for_each(|h| h.on_number(n, new)),
+        Deferred::ToggleStealth => slot.iter_mut().for_each(Host::toggle_stealth),
     });
+}
+
+/// Toggles True Stealth (dock completely gone, no edge-hover popup, while Windows' taskbar stays hidden).
+pub fn toggle_stealth() {
+    run(Deferred::ToggleStealth);
 }
 
 /// Starts, changes or stops the taskbar to match `cfg.taskbar`.
@@ -393,6 +403,7 @@ impl Host {
             bars: Vec::new(),
             marker: None,
             keeper: None,
+            stealth: false,
             watchdog: None,
             explorer: None,
             explorer_looks: 0,
@@ -979,6 +990,15 @@ impl Host {
                     self.launch_group(&group);
                 }
             }
+            WM_MOUSEWHEEL => {
+                let delta = ((wp.0 >> 16) as u16) as i16;
+                if delta != 0
+                    && let Ok(audio) = crate::controls::audio::Audio::new()
+                    && let Some((level, _)) = audio.volume()
+                {
+                    let _ = audio.set_volume(crate::popups::volume_keys::next_level(level, delta > 0));
+                }
+            }
             WM_RBUTTONUP => {
                 self.tip.hide();
                 let (x, y) = point(lp);
@@ -1090,7 +1110,8 @@ mod tests {
         assert!(!same_bars(&base, &TaskbarCfg { height: 40.0, ..base.clone() }));
         assert!(!same_bars(&base, &TaskbarCfg { shape: BarShape::Island, gap: 0.0, ..base.clone() }));
         // A notch ignores the gap; an island moves with it.
-        assert!(same_bars(&base, &TaskbarCfg { gap: 0.0, ..base.clone() }));
+        let notch = TaskbarCfg { shape: BarShape::Notch, ..base.clone() };
+        assert!(same_bars(&notch, &TaskbarCfg { gap: 0.0, ..notch.clone() }));
         let island = TaskbarCfg { shape: BarShape::Island, ..base.clone() };
         assert!(!same_bars(&island, &TaskbarCfg { gap: 0.0, ..island.clone() }));
         assert!(!same_bars(&base, &TaskbarCfg { edge: crate::config::BarEdge::Left, ..base.clone() }));

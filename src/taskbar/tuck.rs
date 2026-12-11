@@ -88,8 +88,12 @@ impl Host {
             let screen = &self.bars[i].monitor;
             // The desktop is one window over all screens.
             let here: Vec<Seen> = windows.iter().filter(|(id, s)| *id == screen.id || monitors::is_desktop(&s.class)).map(|(_, s)| s.clone()).collect();
-            let cover = cover_of(&here, screen.rect, dock, self.cfg.hiding());
-            let next = self.bars[i].hiding.set_cover(cover, self.in_use(i));
+            let cover = if self.stealth {
+                super::hide::Cover::Fullscreen
+            } else {
+                cover_of(&here, screen.rect, dock, self.cfg.hiding())
+            };
+            let next = self.bars[i].hiding.set_cover(cover, !self.stealth && self.in_use(i));
             self.apply_hiding(i, next);
         }
     }
@@ -182,5 +186,10 @@ impl Host {
     pub(super) fn on_away_timer(&mut self, i: usize) {
         let next = self.bars[i].hiding.look(self.in_use(i));
         self.apply_hiding(i, next);
+    }
+
+    pub(super) fn toggle_stealth(&mut self) {
+        self.stealth = !self.stealth;
+        self.refresh_hiding();
     }
 }

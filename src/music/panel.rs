@@ -437,6 +437,7 @@ impl Panel for MusicPanel {
         let top = (area.y + (area.h - block) / 2.0).max(area.y).round();
         let art = RectF { x: area.x, y: top, w: ART, h: ART };
         self.draw_art(p, art, accent);
+        hits.push(HitRegion { rect: art, action: Action::OpenPlayer, drag: false });
         let controls_w = 150.0;
         let tx = art.x + ART + 18.0;
         let text = RectF { x: tx, y: art.y, w: area.x + area.w - controls_w - tx, h: ART };
@@ -486,6 +487,15 @@ impl Panel for MusicPanel {
             Action::Listen(i) => {
                 if let Some(place) = self.places.get(*i) {
                     crate::controls::system::open(place.target);
+                    ctx.tx.send(AppEvent::CloseIsland);
+                }
+                false
+            }
+            Action::OpenPlayer => {
+                if let Some(s) = &self.snap {
+                    if !s.app_id.is_empty() && !crate::taskbar::pins::launch_app(&s.app_id) {
+                        crate::controls::system::open(&s.app_id);
+                    }
                     ctx.tx.send(AppEvent::CloseIsland);
                 }
                 false

@@ -38,9 +38,10 @@ const APPS: [(&str, &str); 4] = [
     ("Apple Music", r"shell:AppsFolder\AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"),
     ("Media Player", r"shell:AppsFolder\Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
 ];
+const SPOTIFY_WEB: &str = "https://open.spotify.com/";
 const YOUTUBE_MUSIC: &str = "https://music.youtube.com/";
 const YOUTUBE: &str = "https://www.youtube.com/";
-const SITES: [(&str, &str); 2] = [("YouTube Music", YOUTUBE_MUSIC), ("YouTube", YOUTUBE)];
+const SITES: [(&str, &str); 3] = [("Spotify", SPOTIFY_WEB), ("YouTube Music", YOUTUBE_MUSIC), ("YouTube", YOUTUBE)];
 
 /// Somewhere to start something.
 pub struct Place {
@@ -49,11 +50,12 @@ pub struct Place {
     icon: Option<ID2D1Bitmap1>,
 }
 
-/// What to offer: one music app that is on this PC, then websites, which
-/// work on every PC.
+/// What to offer: one music app that is on this PC, then websites (always
+/// including Spotify Web if Spotify Desktop isn't installed).
 fn choose(there: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
     let app = APPS.into_iter().find(|(_, t)| there(t));
-    app.into_iter().chain(SITES).take(PILLS).collect()
+    let app_name = app.map(|(n, _)| n);
+    app.into_iter().chain(SITES.into_iter().filter(|(n, _)| Some(*n) != app_name)).take(PILLS).collect()
 }
 
 pub fn places(dev: &RenderDevice) -> Vec<Place> {
@@ -177,8 +179,8 @@ mod tests {
     fn one_installed_app_then_websites() {
         let names = |there: fn(&str) -> bool| choose(there).into_iter().map(|p| p.0).collect::<Vec<_>>();
         assert_eq!(names(|_| true), ["Spotify", "YouTube Music", "YouTube"]);
-        assert_eq!(names(|t| t.contains("Zune")), ["Media Player", "YouTube Music", "YouTube"]);
-        assert_eq!(names(|_| false), ["YouTube Music", "YouTube"]);
+        assert_eq!(names(|t| t.contains("Zune")), ["Media Player", "Spotify", "YouTube Music"]);
+        assert_eq!(names(|_| false), ["Spotify", "YouTube Music", "YouTube"]);
     }
 
     #[test]

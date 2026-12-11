@@ -14,7 +14,7 @@ fn panel_words(id: PanelId) -> &'static str {
     }
 }
 
-const SEARCH_KEYS: &[(&str, &str)] = &[("alt+space", "Alt+Space"), ("ctrl+space", "Ctrl+Space"), ("off", "Off")];
+const SEARCH_KEYS: &[(&str, &str)] = &[("alt+s", "Alt+S"), ("alt+space", "Alt+Space"), ("ctrl+space", "Ctrl+Space"), ("off", "Off")];
 const SHOT_KEYS: &[(&str, &str)] = &[("ctrl+printscreen", "Ctrl+Print Screen"), ("ctrl+shift+s", "Ctrl+Shift+S"), ("off", "Off")];
 
 /// Which of `options` is in use; none when config.toml has other keys.

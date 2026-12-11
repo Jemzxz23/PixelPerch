@@ -28,6 +28,8 @@ pub enum Action {
     Ai(usize),
     /// One of the places the empty Music tab offers.
     Listen(usize),
+    /// Focuses or opens the app currently playing music.
+    OpenPlayer,
     /// The music panel's volume bar (a drag region).
     VolumeBar,
     /// Set the speaker volume (0..=1), from the volume bar.

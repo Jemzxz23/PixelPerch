@@ -114,7 +114,7 @@ pub struct General {
 
 impl Default for General {
     fn default() -> Self {
-        Self { start_with_windows: true, updates: true, follow: FollowMode::Follow, fixed_monitor: None }
+        Self { start_with_windows: true, updates: false, follow: FollowMode::Follow, fixed_monitor: None }
     }
 }
 
@@ -122,6 +122,8 @@ impl Default for General {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct IslandCfg {
+    /// Set to false for persistent Dock-only mode (hides the top island across restarts).
+    pub enabled: bool,
     pub shape: Shape,
     pub collapsed_w: f32,
     pub collapsed_h: f32,
@@ -144,6 +146,7 @@ pub struct IslandCfg {
 impl Default for IslandCfg {
     fn default() -> Self {
         Self {
+            enabled: true,
             shape: Shape::Hanging,
             collapsed_w: 200.0,
             collapsed_h: 34.0,
@@ -311,7 +314,7 @@ pub struct ClipboardCfg {
 
 impl Default for ClipboardCfg {
     fn default() -> Self {
-        Self { enabled: true, max_items: 200, capture_private: !crate::store::STORE, paste_on_click: true }
+        Self { enabled: true, max_items: 200, capture_private: false, paste_on_click: true }
     }
 }
 
@@ -445,15 +448,17 @@ pub struct TaskbarCfg {
     /// Pinned apps: paths or `shell:AppsFolder\<id>`. Absent until imported
     /// once from Windows' own pins.
     pub pinned: Option<Vec<String>>,
+    /// Global shortcut to toggle True Stealth (100% hidden dock + hidden Windows taskbar).
+    pub stealth_key: Hotkey,
 }
 
 impl Default for TaskbarCfg {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             preview: false,
             monitors: BarMonitors::All,
-            shape: BarShape::Notch,
+            shape: BarShape::Island,
             edge: BarEdge::Auto,
             autohide: true,
             hide: BarHide::Maximized,
@@ -461,14 +466,15 @@ impl Default for TaskbarCfg {
             badges: true,
             zoom: true,
             speed: BarSpeed::Normal,
-            desktop: false,
+            desktop: true,
             search: true,
             mic: true,
-            clock: false,
+            clock: true,
             height: 48.0,
             gap: 8.0,
             icons: 100.0,
             pinned: None,
+            stealth_key: Hotkey::parse("win+alt+t").unwrap_or_default(),
         }
     }
 }
@@ -575,7 +581,7 @@ pub struct SearchCfg {
 
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { key: Hotkey::parse("alt+space").unwrap_or_default() }
+        Self { key: Hotkey::parse("alt+s").unwrap_or_default() }
     }
 }
 
@@ -745,7 +751,7 @@ mod tests {
     #[test]
     fn taskbar_defaults_off_48_all_monitors_not_imported() {
         let t = Config::default().taskbar;
-        assert!(!t.enabled && !t.preview);
+        assert!(t.enabled && !t.preview);
         assert_eq!((t.monitors, t.edge, t.height, t.pinned.clone()), (BarMonitors::All, BarEdge::Auto, 48.0, None));
     }
 
@@ -759,8 +765,8 @@ mod tests {
     #[test]
     fn the_dock_hangs_flush_from_its_edge_by_default() {
         let t = TaskbarCfg::default();
-        assert_eq!((t.shape, t.gap_dip()), (BarShape::Notch, 0.0));
-        assert_eq!(parse("[taskbar]\nshape = \"island\"\n").unwrap().taskbar.shape, BarShape::Island);
+        assert_eq!((t.shape, t.gap_dip()), (BarShape::Island, 8.0));
+        assert_eq!(parse("[taskbar]\nshape = \"notch\"\n").unwrap().taskbar.shape, BarShape::Notch);
     }
 
     #[test]
@@ -788,7 +794,7 @@ tint = true
     #[test]
     fn the_docks_speed_and_show_desktop_are_read() {
         let d = TaskbarCfg::default();
-        assert_eq!((d.speed, d.desktop), (BarSpeed::Normal, false));
+        assert_eq!((d.speed, d.desktop), (BarSpeed::Normal, true));
         let c = parse("[taskbar]
 speed = \"calm\"
 desktop = true

@@ -2,13 +2,27 @@
 //! which it takes when clicked and hands back when done.
 
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_DELETE, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
+use super::edit::Text;
+use crate::clipboard::watch::{self, Payload};
+use crate::config::Rgba;
 use crate::layout::RectF;
 use crate::ui::painter::{Painter, TextStyle};
 
 pub const MAX_TEXT: usize = 64;
 const CARET_H: f32 = 14.0;
+const CTRL_A: char = '\u{1}';
+const CTRL_C: char = '\u{3}';
+const CTRL_V: char = '\u{16}';
+const CTRL_X: char = '\u{18}';
+const CTRL_Z: char = '\u{1a}';
+const CTRL_BACKSPACE: char = '\u{7f}';
+
+fn held(key: VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(key.0.into()) < 0 }
+}
 
 /// The keyboard while something in the island is typed into.
 #[derive(Default)]
@@ -69,6 +83,7 @@ impl Keyboard {
 #[derive(Default)]
 pub struct Field {
     pub text: String,
+    edit: Text,
     keys: Keyboard,
 }
 
@@ -76,7 +91,7 @@ impl Field {
     /// Being typed into, for a picture: without a window.
     #[cfg(test)]
     pub fn typed(text: &str) -> Field {
-        Field { text: text.into(), keys: Keyboard { active: true, ..Keyboard::default() } }
+        Field { text: text.into(), edit: Text::new(text), keys: Keyboard { active: true, ..Keyboard::default() } }
     }
 
     pub fn active(&self) -> bool {
@@ -99,31 +114,129 @@ impl Field {
         self.keys.release();
     }
 
-    pub fn type_char(&mut self, c: char) {
-        self.text = edited(&self.text, c);
+    fn sync_from_text(&mut self) {
+        if self.edit.as_str() != self.text {
+            self.edit = Text::new(&self.text);
+        }
     }
 
-    /// The text (or `hint` while empty and unused) in `r`, with a caret.
+    fn sync_to_text(&mut self) {
+        self.text = self.edit.as_str().to_string();
+    }
+
+    pub fn type_char(&mut self, c: char) {
+        self.on_char(c, HWND::default());
+    }
+
+    /// Handles typed characters and standard Ctrl shortcuts (A/C/X/V/Z/Backspace).
+    /// Returns true if the text or selection changed.
+    pub fn on_char(&mut self, c: char, hwnd: HWND) -> bool {
+        self.sync_from_text();
+        let before_text = self.edit.as_str().to_string();
+        let before_sel = self.edit.selection();
+        let before_caret = self.edit.caret();
+        match c {
+            '\u{8}' => self.edit.backspace(false),
+            CTRL_BACKSPACE => self.edit.backspace(true),
+            '\u{1b}' => self.edit = Text::default(),
+            CTRL_A => self.edit.select_all(),
+            CTRL_C => {
+                if !self.edit.selection().is_empty() && !hwnd.is_invalid() {
+                    let _ = watch::write(hwnd, Payload::Text(self.edit.selected()));
+                }
+            }
+            CTRL_X => {
+                if !self.edit.selection().is_empty() {
+                    if !hwnd.is_invalid() {
+                        let _ = watch::write(hwnd, Payload::Text(self.edit.selected()));
+                    }
+                    self.edit.backspace(false);
+                }
+            }
+            CTRL_V => {
+                if !hwnd.is_invalid()
+                    && let Some(pasted) = watch::read_text(hwnd)
+                {
+                    let clean: String = pasted.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ").chars().filter(|ch| !ch.is_control()).collect();
+                    let sel_chars = self.edit.selected().chars().count();
+                    let cur_chars = self.edit.as_str().chars().count();
+                    let room = MAX_TEXT.saturating_sub(cur_chars.saturating_sub(sel_chars));
+                    let limited: String = clean.chars().take(room).collect();
+                    if !limited.is_empty() {
+                        self.edit.insert(&limited);
+                    }
+                }
+            }
+            CTRL_Z => {
+                self.edit.undo();
+            }
+            c if c.is_control() => return false,
+            c => {
+                let sel_chars = self.edit.selected().chars().count();
+                let cur_chars = self.edit.as_str().chars().count();
+                if cur_chars.saturating_sub(sel_chars) < MAX_TEXT {
+                    self.edit.type_char(c);
+                }
+            }
+        }
+        self.sync_to_text();
+        self.edit.as_str() != before_text || self.edit.selection() != before_sel || self.edit.caret() != before_caret
+    }
+
+    /// Handles navigation and deletion keys (Left/Right/Home/End/Delete + Ctrl/Shift).
+    pub fn on_key(&mut self, key: VIRTUAL_KEY) -> bool {
+        self.sync_from_text();
+        let (word, select) = (held(VK_CONTROL), held(VK_SHIFT));
+        match key {
+            VK_LEFT => self.edit.left(word, select),
+            VK_RIGHT => self.edit.right(word, select),
+            VK_DELETE => self.edit.delete(word),
+            VK_HOME => self.edit.go_to(0, select),
+            VK_END => self.edit.go_to(self.edit.as_str().len(), select),
+            _ => return false,
+        }
+        self.sync_to_text();
+        true
+    }
+
+    /// The text (or `hint` while empty and unused) in `r`, with selection and caret.
     pub fn draw(&self, p: &mut Painter, r: RectF, hint: &str, size: f32) {
+        let theme = p.theme.clone();
         let hinting = self.text.is_empty() && !self.active();
-        let (text, color) = if hinting { (hint, p.theme.subtext) } else { (self.text.as_str(), p.theme.text) };
+        let (text, color) = if hinting { (hint, theme.subtext) } else { (self.text.as_str(), theme.text) };
         let st = TextStyle { size, color, ..TextStyle::default() };
         let tw = p.text_width(text, &st).ceil();
-        // Too long while typing: its end shows, where the typing is.
-        let over = if self.active() { (tw + 3.0 - r.w).max(0.0) } else { 0.0 };
+        let synced = self.edit.as_str() == self.text;
+        let caret_pos = if synced { self.edit.caret() } else { self.text.len() };
+        let caret_tw = if caret_pos == self.text.len() { tw } else { p.text_width(&self.text[..caret_pos], &st).ceil() };
+        // Too long while typing: keep the caret in view.
+        let over = if self.active() { (caret_tw + 3.0 - r.w).max(0.0) } else { 0.0 };
+        p.push_clip(r);
+        if self.active() && synced {
+            let sel = self.edit.selection();
+            if !sel.is_empty() {
+                let sx0 = p.text_width(&self.text[..sel.start], &st);
+                let sx1 = p.text_width(&self.text[..sel.end], &st);
+                let highlight = RectF {
+                    x: r.x - over + sx0,
+                    y: r.y + (r.h - CARET_H - 4.0) / 2.0,
+                    w: (sx1 - sx0).max(2.0),
+                    h: CARET_H + 4.0,
+                };
+                p.round_rect(highlight, 3.0, Rgba(theme.accent.0, theme.accent.1, theme.accent.2, 0x55));
+            }
+        }
         if over > 0.0 {
-            p.push_clip(r);
             p.text(text, RectF { x: r.x - over, w: tw + 2.0, ..r }, &st);
-            p.pop_clip();
         } else {
             p.text(text, r, &st);
         }
+        p.pop_clip();
         if self.active() {
             // A drawn caret, centred in the box (a typed "|" sits low).
-            let x = caret_x(r.x, r.w, tw);
+            let x = caret_x(r.x, r.w, caret_tw);
             let caret = RectF { x, y: r.y + (r.h - CARET_H) / 2.0, w: 1.5, h: CARET_H };
-            let c = p.theme.text;
-            p.round_rect(caret, 0.75, c);
+            p.round_rect(caret, 0.75, theme.text);
         }
     }
 }

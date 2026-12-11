@@ -380,9 +380,15 @@ impl Panel for WidgetsPanel {
                 }
             }
             '\u{1b}' => self.stop_editing(),
-            c => self.field.type_char(c),
+            c => {
+                return self.field.on_char(c, ctx.hwnd);
+            }
         }
         true
+    }
+
+    fn on_key(&mut self, key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        self.field.active() && self.field.on_key(key)
     }
 
     fn take_popups(&mut self) -> Vec<PopupKind> {

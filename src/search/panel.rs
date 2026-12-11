@@ -391,17 +391,21 @@ impl Panel for SearchPanel {
             '\u{1b}' if self.field.text.is_empty() => ctx.tx.send(AppEvent::CloseIsland),
             _ => {
                 let before = self.field.text.clone();
-                self.field.type_char(c);
-                if self.field.text == before {
+                if !self.field.on_char(c, ctx.hwnd) {
                     return false;
                 }
-                self.look();
+                if self.field.text != before {
+                    self.look();
+                }
             }
         }
         true
     }
 
     fn on_key(&mut self, key: VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        if !self.field.text.is_empty() && self.field.on_key(key) {
+            return true;
+        }
         let to = if self.shows_recent() { moved_across(self.selected, key, self.rows, self.found.len()) } else { moved(self.selected, key, self.rows, self.found.len()) };
         let Some(to) = to else { return false };
         self.selected = to;

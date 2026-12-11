@@ -550,7 +550,7 @@ impl Panel for ClipPanel {
         }
     }
 
-    fn on_char(&mut self, c: char, _ctx: &mut Ctx) -> bool {
+    fn on_char(&mut self, c: char, ctx: &mut Ctx) -> bool {
         if !self.search.active() {
             return false;
         }
@@ -558,9 +558,26 @@ impl Panel for ClipPanel {
             self.search.release();
             return true;
         }
-        self.search.type_char(c);
-        self.scroll = 0.0;
+        let before = self.search.text.clone();
+        if !self.search.on_char(c, ctx.hwnd) {
+            return false;
+        }
+        if self.search.text != before {
+            self.scroll = 0.0;
+        }
         true
+    }
+
+    fn on_key(&mut self, key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        if !self.search.active() {
+            return false;
+        }
+        let before = self.search.text.clone();
+        let used = self.search.on_key(key);
+        if used && self.search.text != before {
+            self.scroll = 0.0;
+        }
+        used
     }
 
     fn on_wheel(&mut self, delta: i32) -> bool {
